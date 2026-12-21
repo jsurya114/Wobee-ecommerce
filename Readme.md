@@ -1,8 +1,49 @@
-# Woobe E-commerce
+# Woobe
 
-"Fashion, by weight" — an Indian apparel storefront (`apps/web`), staff admin (`apps/admin`), and API (`apps/api`) as a TypeScript/Node.js modular monolith, plus shared `packages/*`. See `project_planning/plan.md` for the ADRs and business rules, `project_planning/architecture.md` for module layering, `journal.md` for the day-by-day build log, and `DEVELOPMENT_RULES.md` for the non-negotiable correctness/security rules.
+**"Fashion, by weight"**: an Indian apparel store where weight-priced products sit beside regular ones. A Next.js storefront, a staff admin and a Node.js API in one TypeScript monorepo, with the AWS stack, deploy pipeline and monitoring written as code.
 
-## Fresh-environment setup
+`Next.js` `TypeScript` `Node.js` `Prisma` `PostgreSQL` `BullMQ` `Docker` `Terraform` `AWS` `GitHub Actions` `Prometheus` `Grafana`
+
+## Architecture
+
+```mermaid
+flowchart LR
+  U[Shoppers and staff] --> W[Storefront and admin<br/>Next.js on Vercel]
+  W -->|HTTPS| G[nginx]
+  subgraph AWS["AWS · VPC (Terraform)"]
+    G --> API[API container]
+    API --> Q[(Valkey)]
+    Q --> WK[Notification worker]
+    API --> DB[(RDS PostgreSQL<br/>private subnet)]
+    API --> S3[(S3 media)]
+  end
+  S3 --> CF[CloudFront]
+  GH[GitHub Actions] -->|OIDC, image to ECR| ECR[(ECR)]
+  GH -->|deploy by digest via SSM| API
+```
+
+## What's in it
+
+| Area | Highlights |
+| :--- | :--- |
+| **App** | Storefront and admin in Next.js 15 (App Router), Express API as a modular monolith, Prisma + PostgreSQL, BullMQ notification worker, Razorpay payments, Google sign-in |
+| **Infrastructure** | Terraform modules in [`infra/terraform`](infra/terraform): networking (VPC, subnets, route tables, security groups), EC2 on Graviton, RDS in a private subnet, S3 + CloudFront with origin access control, IAM with a GitHub OIDC provider, SSM deploy, CloudWatch alarms |
+| **Containers** | Multi-stage Dockerfile on a pinned `node:22-bookworm-slim`, BuildKit cache mounts and production-only dependencies; API, worker, nginx and Valkey run as containers |
+| **CI** | Secret scan (gitleaks), dependency audit, destructive-migration check, Prisma migrate and seed, schema drift check, lint, typecheck, module boundary check, unit and integration tests, build |
+| **Deploy** | Approval gate, image pushed to ECR, deploy to EC2 through SSM by image digest, health check with automatic rollback, manual rollback by image SHA, no AWS keys stored in GitHub |
+| **Observability** | Prometheus and Grafana with 3 dashboards (API, worker and notifications, infrastructure) and alert rules for downtime, 5xx rate, p95 latency, queue backlog, disk and memory ([`docs/observability.md`](docs/observability.md)) |
+
+The storefront runs on Vercel. The AWS stack and pipeline are built and tested; [`docs/deployment.md`](docs/deployment.md) tracks what is applied.
+
+Built by [Jayasoorya Suryadas](https://github.com/jsurya114) and [Jasil Meledath](https://github.com/jasilmeledath).
+
+---
+
+## Run it locally
+
+See `project_planning/plan.md` for the ADRs and business rules, `project_planning/architecture.md` for module layering, `journal.md` for the day-by-day build log, and `DEVELOPMENT_RULES.md` for the non-negotiable correctness and security rules.
+
+### Fresh-environment setup
 
 ```bash
 git clone <this repo>
@@ -52,7 +93,7 @@ pnpm run db:seed             # optional demo data — NOT run by bootstrap autom
 pnpm run dev     # apps/api :4000, apps/web :3000, apps/admin :3001, all together
 ```
 
-## Everyday commands
+### Everyday commands
 
 ```bash
 pnpm run lint
@@ -64,7 +105,7 @@ pnpm run boundaries:check   # dependency-cruiser — enforces ADR-010's module b
 
 These five are exactly what CI (`.github/workflows/ci.yml`) runs — see `Definition of Done` in `project_planning/week2 (1).md` §29 for the full bar (including 375px/768px/1024px/1440px UI verification).
 
-## Repo layout
+### Repo layout
 
 ```text
 apps/
